@@ -1,0 +1,91 @@
+name: API Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "TestNG suite file"
+        required: false
+        default: "testng.xml"
+        type: choice
+        options: [testng.xml, testng-smoke.xml]
+  schedule:
+    - cron: "0 3 * * 1"   # weekly run every Monday
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: api-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Run API tests
+        run: mvn -B test -Dsuite=${{ github.event.inputs.suite || 'testng.xml' }}
+
+      - name: Generate Allure report
+        if: always()
+        run: mvn -B allure:report
+
+      - name: Upload Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report
+          path: target/site/allure-maven-plugin/
+
+      - name: Upload TestNG / Surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: surefire-reports
+          path: target/surefire-reports/
+
+      - name: Publish test summary
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import re
+          xml = open("target/surefire-reports/testng-results.xml").read()
+          m = re.search(r'total="(\d+)" passed="(\d+)" failed="(\d+)" skipped="(\d+)"', xml)
+          t, p, f, s = m.groups()
+          print("### API test results\n")
+          print("| Total | Passed | Failed | Skipped |\n|---|---|---|---|")
+          print(f"| {t} | {p} | {f} | {s} |")
+          PY
+
+      - name: Upload Pages artifact
+        if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: target/site/allure-maven-plugin/
+
+  deploy-report:
+    needs: test
+    if: always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    continue-on-error: true   # Pages is optional: enable it in Settings > Pages > Source: GitHub Actions
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
