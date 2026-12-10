@@ -1,0 +1,17 @@
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<suite name="Restful Booker API - Smoke" parallel="classes" thread-count="4" verbose="1">
+    <listeners>
+        <listener class-name="com.salman.api.listeners.RetryTransformer"/>
+        <listener class-name="com.salman.api.listeners.TestLogListener"/>
+    </listeners>
+    <test name="Smoke">
+        <groups>
+            <run>
+                <include name="smoke"/>
+            </run>
+        </groups>
+        <packages>
+            <package name="com.salman.api.tests"/>
+        </packages>
+    </test>
+</suite>
